@@ -6,7 +6,7 @@
 <!-- badges: end -->
 
 The R package **GPTreeO** implements and extends the Dividing Local Gaussian Process 
-    algorithm by Lederer et al. (2020) <doi:10.48550/arXiv.2006.09446>. Its
+    algorithm by [Lederer et al. (2020)](https://doi.org/10.48550/arXiv.2006.09446). Its
     main use case is in online learning where it is used to train a network of
     local GPs (referred to as tree) by cleverly partitioning the input space. 
     In contrast to a single GP, **GPTreeO** is able to deal with larger amounts of
@@ -46,7 +46,7 @@ For the purpose of this example, we simulate the data stream through a simple fo
 In actual applications, the input stream comes from e.g. a differential evolutionary scanner.
 Note that **GPTreeO** only trains on the data stream and does not influence it in any way.
 
-We follow the procedure in the associated paper <doi.org/10.48550/arXiv.2410.01024>, thus letting the tree make a prediction
+We follow the procedure in the [associated paper](https://doi.org/10.48550/arXiv.2410.01024), thus letting the tree make a prediction
 first using `joint_prediction`, before we update the tree with the point with `update`:
 ```{r}
 predictions <- NULL
