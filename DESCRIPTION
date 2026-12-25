@@ -1,7 +1,7 @@
 Type: Package
 Package: GPTreeO
 Title: Dividing Local Gaussian Processes for Online Learning Regression
-Version: 1.0.1
+Version: 1.1.0
 Authors@R: c(
     person(given = "Timo",
            family = "Braun",
@@ -30,16 +30,21 @@ Imports:
     R6,
     hash,
     DiceKriging,
-    mlegp
+    mlegp,
+    igraph,
+    ggraph,
+    ggplot2
 Suggests: 
     knitr,
     rmarkdown,
     spelling,
-    testthat
+    testthat,
+    tidyr,
+    dplyr
 VignetteBuilder: 
     knitr
 Encoding: UTF-8
 LazyData: true
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.1
+RoxygenNote: 7.3.3
 Language: en-US

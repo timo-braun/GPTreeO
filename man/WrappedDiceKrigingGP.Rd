@@ -29,13 +29,15 @@ Contains the GP created by \link[DiceKriging:km]{DiceKriging::km} from the \code
 
 \item{\code{init_covpars}}{The initial covariance parameters when training the DiceKriging GP object in self@gp}
 
-\item{\code{estimate_covpars}}{If TRUE, the parameters are estimated by the package. Otherwise, the parameters from init_covpars are taken}
-
 \item{\code{retrain_buffer_length}}{Only retrain after this many new points have been added to the buffer}
 
 \item{\code{retrain_buffer_counter}}{Counter for the number of new points added since last retraining}
 
 \item{\code{add_buffer_in_prediction}}{If TRUE, points in the data buffers are added to the GP before prediction. They are added into a temporarily created GP which contains the not yet included points. The GP in the node is not yet updated.}
+
+\item{\code{estimate_covpars}}{If TRUE, the parameters are estimated by the package. Otherwise, the parameters from init_covpars are taken}
+
+\item{\code{verbose}}{If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.}
 
 \item{\code{X_shared}}{Matrix with x points that this GP shares with the GP in the sibling node}
 
@@ -83,6 +85,7 @@ Create a new WrappedDiceKrigingGP object
   retrain_buffer_length,
   add_buffer_in_prediction,
   estimate_covpars = TRUE,
+  verbose,
   X_shared = NULL,
   y_shared = NULL,
   y_var_shared = NULL
@@ -107,6 +110,8 @@ Create a new WrappedDiceKrigingGP object
 \item{\code{add_buffer_in_prediction}}{If TRUE, points in the data buffers are added to the GP before prediction. They are added into a temporarily created GP which contains the not yet included points. The GP in the node is not yet updated.}
 
 \item{\code{estimate_covpars}}{If TRUE, the parameters are estimated by the package. Otherwise, the parameters from init_covpars are taken}
+
+\item{\code{verbose}}{If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.}
 
 \item{\code{X_shared}}{Matrix with x points that this GP shares with the GP in the sibling node}
 

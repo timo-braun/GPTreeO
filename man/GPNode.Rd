@@ -43,6 +43,8 @@ The default value is \code{"max_spread_per_lengthscale"}.}
 
 \item{\code{is_leaf}}{If TRUE, this node a leaf, i.e the last node on its branch}
 
+\item{\code{use_n_residuals}}{The number of past residuals to use in calibrating the \code{error_scaler} in a node. The default is 25.}
+
 \item{\code{wrapped_gp}}{An instance of the WrappedGP type}
 
 \item{\code{can_split}}{If TRUE for a given dimension, the leaf can be split along that dimension}
@@ -69,7 +71,7 @@ The default value is \code{"max_spread_per_lengthscale"}.}
 
 \item{\code{error_scaler}}{Scaling factor for the prediction error to ensure desired coverage}
 
-\item{\code{use_n_residuals}}{Number of past residuals to use in calibrating the \code{error_scaler}}
+\item{\code{use_prob_child_1}}{Force a fixed probability that points arriving in this node go to child node 1.}
 }
 \if{html}{\out{</div>}}
 }
@@ -106,7 +108,9 @@ Create a new node object
   retrain_buffer_length,
   add_buffer_in_prediction,
   min_ranges = NULL,
-  is_leaf = TRUE
+  is_leaf = TRUE,
+  use_n_residuals,
+  verbose
 )}\if{html}{\out{</div>}}
 }
 
@@ -140,7 +144,7 @@ The default value is \code{"max_spread_per_lengthscale"}.}
 
 \item{\code{wrapper}}{A string that indicates which GP implementation should be used. The current version includes wrappers for the packages \code{"DiceKriging"} and \code{"mlegp"}. The default setting is \code{"DiceKriging"}.}
 
-\item{\code{gp_control}}{A \code{list} of control parameter that is forwarded to the wrapper. Here, the covariance function is specified. \code{DiceKriging} allows for the following kernels, passed as string: \code{"gauss"}, \code{"matern5_2"}, \code{"matern3_2"}, \code{"exp"}, \code{"powexp"} where \code{"matern3_2"} is set as default.}
+\item{\code{gp_control}}{A \code{list} of control parameter that is forwarded to the wrapper. Here, the covariance function is specified. \code{DiceKriging} allows for the following kernels, passed as string: \code{"gauss"}, \code{"matern5_2"}, \code{"matern3_2"}, \code{"exp"}, \code{"powexp"} where \code{"matern3_2"} is set as default. Note that we also set \code{bound_scale} this parameter is used to control the \code{lower} and \code{upper} bound for the length-scale parameter optimisation in \code{DiceKriging}. By default, the \code{lower} bound is for each dimension set equal to the data spread divided by \code{bound_scale}. Similarly, we set the \code{upper} bound to the data spread times \code{bound_scale}. \code{bound_scale} has to be a numeric value >= 1, and the default value is 10.}
 
 \item{\code{retrain_buffer_length}}{Size of the retrain buffer. The buffer for a each node collects data points and holds them until the buffer length is reached. Then the GP in the node is updated with the data in the buffer. For a fixed \code{Nbar}, higher values for \code{retrain_buffer_length} lead to faster run time (less frequent retraining), but the trade-off is a temporary reduced prediction accuracy. We advise that the choice for \code{retrain_buffer_length} should depend on the chosen \code{Nbar}. By default \code{retrain_buffer_length} is set equal to \code{Nbar}.}
 
@@ -149,6 +153,10 @@ The default value is \code{"max_spread_per_lengthscale"}.}
 \item{\code{min_ranges}}{Smallest allowed input data spread (per dimension) before node splitting stops. It is set to its default \code{min_ranges = rep(0.0, x_dim)} once the first point is received through the \link{GPTree} method \code{update}. \code{x_dim} needs to be specified by the user if it should be different from the default.}
 
 \item{\code{is_leaf}}{If TRUE, this node a leaf, i.e the last node on its branch.}
+
+\item{\code{use_n_residuals}}{The number of past residuals to use in calibrating the \code{error_scaler} in a node. The default is 25.}
+
+\item{\code{verbose}}{If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.}
 
 \item{\code{n_points_train_limit}}{Number of points at which a GP is created in the leaf}
 }

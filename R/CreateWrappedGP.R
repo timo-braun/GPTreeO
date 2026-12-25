@@ -47,15 +47,16 @@ msgprefix <- paste(packageName(), ": ", sep = "")
 #' @param init_covpars Initial covariance parameters of the local GP
 #' @param retrain_buffer_length Only retrain when the number of buffer points or collected points exceeds this value
 #' @param add_buffer_in_prediction If TRUE, points in the data buffers are added to the GP before prediction. They are added into a temporarily created GP which contains the not yet included points. The GP in the node is not yet updated.
+#' @param verbose If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.
 #' @return The wrapper of the chosen GP package, containing the respective GP and information on the shared points and those stored in the buffer.
 #' @export
-CreateWrappedGP <- function(wrapper, X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction) {
+CreateWrappedGP <- function(wrapper, X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, verbose) {
   if (wrapper == "mlegp") {
-    return(WrappedmlegpGP$new(X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, estimate_covpars=TRUE))
+    return(WrappedmlegpGP$new(X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, estimate_covpars=TRUE, verbose = verbose))
   } else if (wrapper == "DiceKriging") {
-    return(WrappedDiceKrigingGP$new(X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, estimate_covpars=TRUE))
+    return(WrappedDiceKrigingGP$new(X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, estimate_covpars=TRUE, verbose = verbose))
   } else if (wrapper == "dummy") {
-    return(WrappedGP$new(X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, estimate_covpars=TRUE))
+    return(WrappedGP$new(X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, estimate_covpars=TRUE, verbose = verbose))
   } else {
     stop(msgprefix, "Received an unknown value for the 'wrapper' argument.")
   }

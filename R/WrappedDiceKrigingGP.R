@@ -43,9 +43,6 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
     #' @field init_covpars The initial covariance parameters when training the DiceKriging GP object in self@gp
     init_covpars = NULL,
 
-    #' @field estimate_covpars If TRUE, the parameters are estimated by the package. Otherwise, the parameters from init_covpars are taken
-    estimate_covpars = NULL,
-
     #' @field retrain_buffer_length Only retrain after this many new points have been added to the buffer
     retrain_buffer_length = NULL,
 
@@ -54,6 +51,12 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
 
     #' @field add_buffer_in_prediction If TRUE, points in the data buffers are added to the GP before prediction. They are added into a temporarily created GP which contains the not yet included points. The GP in the node is not yet updated.
     add_buffer_in_prediction = NULL,
+
+    #' @field estimate_covpars If TRUE, the parameters are estimated by the package. Otherwise, the parameters from init_covpars are taken
+    estimate_covpars = NULL,
+
+    #' @field verbose If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.
+    verbose = NULL,
 
     #' @field X_shared Matrix with x points that this GP shares with the GP in the sibling node
     X_shared = NULL,
@@ -76,19 +79,21 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
     #' @param gp_control A list of GP implementation-specific options, passed directly to the wrapped GP implementation
     #' @param init_covpars Initial covariance parameters of the local GP
     #' @param retrain_buffer_length Only retrain when the number of buffer points or collected points exceeds this value
-    #' @param estimate_covpars If TRUE, the parameters are estimated by the package. Otherwise, the parameters from init_covpars are taken
     #' @param add_buffer_in_prediction If TRUE, points in the data buffers are added to the GP before prediction. They are added into a temporarily created GP which contains the not yet included points. The GP in the node is not yet updated.
+    #' @param estimate_covpars If TRUE, the parameters are estimated by the package. Otherwise, the parameters from init_covpars are taken
+    #' @param verbose If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.
     #' @param X_shared Matrix with x points that this GP shares with the GP in the sibling node
     #' @param y_shared Vector of y points that this GP shares with the GP in the sibling node
     #' @param y_var_shared Vector of y_var points that this GP shares with the GP in the sibling node
   #' @return A new WrappedDiceKrigingGP object. Besides the local GP, information on the shared points and those stored in the buffer are collected. For more information on the GP, consult the method [DiceKriging::km] in the \code{DiceKriging} package.
     #' @export
-    initialize = function(X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, estimate_covpars=TRUE, X_shared=NULL, y_shared=NULL, y_var_shared=NULL) {
+    initialize = function(X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, estimate_covpars=TRUE, verbose, X_shared=NULL, y_shared=NULL, y_var_shared=NULL) {
 
       self$x_dim <- ncol(X)
       self$init_covpars <- init_covpars
       self$retrain_buffer_length <- max(1, retrain_buffer_length)  # Cannot have retrain_buffer_length < 1
       self$estimate_covpars <- estimate_covpars
+      self$verbose <- verbose
       self$add_buffer_in_prediction <- add_buffer_in_prediction
 
       self$n_points_train_limit <- max(3, self$x_dim + 1)
@@ -108,6 +113,7 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
         lower = NULL, # c(1e-3, 1e-3), # c(1e-3, 1e-3, 1e-3, 1e-3), # rep(1e-3, x_dim),  # NULL,
         upper = NULL, # c(100, 100),   # c(100, 100, 100, 100), # rep(100, x_dim),  # NULL,
         use_default_var_param_bound = FALSE,  # Not a DiceKriging argument. Used to activate our own bounds for the kernel scaling factor.
+        bound_scale = 10,  # Not a DiceKriging argument. Used to scale the lower and upper bounds for parameter optimization.
         parinit = NULL,
         multistart = 1,
         gr = TRUE,
@@ -130,7 +136,7 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
       # when assigning values to self$gp_control below
       gp_control <- gp_control[!vapply(gp_control, is.null, logical(1))]
       if ("control" %in% names(gp_control)) {
-        gp_control$control <- gp_control$control[!vapply(gp_control$gp_control, is.null, logical(1))]
+        gp_control$control <- gp_control$control[!vapply(gp_control$control, is.null, logical(1))]
       }
 
       # Assign remaining gp_control elements to the corresponding elements of self$gp_control
@@ -236,7 +242,9 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
         eigval_max <- eigvals[1]
         eigval_min <- eigvals[length(eigvals)]
         cond_num <- eigval_max / eigval_min
-        message(msgprefix, "Covariance matrix condition number: ", cond_num)
+        if(self$verbose) {
+          message(msgprefix, "Covariance matrix condition number: ", cond_num)
+        }
 
         self$add_y_var <- max(0, (eigval_max - max_cond_num * eigval_min) / (max_cond_num - 1.0))
       }
@@ -302,14 +310,18 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
       ## Do not train if the n_points < n_points_train_limit
       n_total <- self$n_points + self$n_shared_points
       if (n_total < self$n_points_train_limit) {
-        message(msgprefix, "Will not train the GP since the number of collected points (", n_total, ") is below the minimum needed (", self$n_points_train_limit, ").")
+        if(self$verbose) {
+          message(msgprefix, "Will not train the GP since the number of collected points (", n_total, ") is below the minimum needed (", self$n_points_train_limit, ").")
+        }
         return(FALSE)
       }
 
       ## Do not train if the buffers are empty or shorter than self$retrain_buffer_length
       if (do_buffer_check) {
         if (self$retrain_buffer_counter < self$retrain_buffer_length) {
-          message(msgprefix, "Will not train the GP since retrain_buffer_counter (", self$retrain_buffer_counter, ") or number of collected points (", self$n_points, ") are below retrain_buffer_length (", self$retrain_buffer_length, ").")
+          if(self$verbose) {
+            message(msgprefix, "Will not train the GP since retrain_buffer_counter (", self$retrain_buffer_counter, ") or number of collected points (", self$n_points, ") are below retrain_buffer_length (", self$retrain_buffer_length, ").")
+          }
           return(FALSE)
         }
       }
@@ -353,8 +365,9 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
       predict_result <- NULL
 
       if (is.null(self$gp)) {
-
-        message(msgprefix, "The GP has not been created yet. Returning 0 +- Inf as prediction.")
+        if(self$verbose) {
+          message(msgprefix, "The GP has not been created yet. Returning 0 +- Inf as prediction.")
+        }
         y_pred_with_err <- c(0., Inf)
         if (return_std) {
           return(y_pred_with_err)
@@ -425,8 +438,9 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
     #' @param y_var Variance of the target variable; has to be a one-dimensional matrix or vector
     #' @return TRUE
     create_DiceKriging_gp = function(X, y, y_var) {
-
-      message(msgprefix, "Creating/training the GP using ", length(y), " data points.")
+      if(self$verbose) {
+        message(msgprefix, "Creating/training the GP using ", length(y), " data points.")
+      }
       
       # Are we allowed to estimate the covariance parameters?
       if (self$estimate_covpars) {
@@ -434,11 +448,13 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
         # Bounds for the correlation length parameters
         lower <- numeric(self$x_dim)
         if (is.null(self$gp_control$lower)) {
+          # Use scaled range as lower bound
           for (i in 1:self$x_dim) {
             xi_min <- min(X[,i])
             xi_max <- max(X[,i])
-            lower[i] <- (xi_max - xi_min) * 0.01  # TODO: Pass this in from the GPTree settings
+            lower[i] <- (xi_max - xi_min) / self$gp_control$bound_scale  # TODO: Pass this in from the GPTree settings
           }
+          
         } else {
           lower <- self$gp_control$lower
         }
@@ -448,8 +464,9 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
           for (i in 1:self$x_dim) {
             xi_min <- min(X[,i])
             xi_max <- max(X[,i])
-            upper[i] <- (xi_max - xi_min) * 100  # TODO: Pass this in from the GPTree settings
+            upper[i] <- (xi_max - xi_min) * self$gp_control$bound_scale  # TODO: Pass this in from the GPTree settings
           }
+          
         } else {
           upper <- self$gp_control$upper
         }
@@ -475,10 +492,12 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
         }
 
         # Initial point for the optimization
+        # Is only active if start_gp_opt_from_parent_pars = TRUE
         parinit <- NULL
         if (!is.null(self$init_covpars)) {
           parinit <- self$init_covpars$lengthscales
         }
+        
             self$gp <- DiceKriging::km(
               formula = self$gp_control$formula,
               X, y,
@@ -529,7 +548,9 @@ WrappedDiceKrigingGP <- R6::R6Class("WrappedDiceKrigingGP",
 
       # Register the new covariance parameters
       self$update_init_covpars()
-      message(msgprefix, "New covariance parameters: lengthscales = ", paste(self$init_covpars$lengthscales, collapse=", "), "  sd2 = ", self$init_covpars$sd2, "  trend.coef = ", self$init_covpars$trend.coef)
+      if(self$verbose) {
+        message(msgprefix, "New covariance parameters: lengthscales = ", paste(self$init_covpars$lengthscales, collapse=", "), "  sd2 = ", self$init_covpars$sd2, "  trend.coef = ", self$init_covpars$trend.coef)
+      }
 
       return(TRUE)
     },

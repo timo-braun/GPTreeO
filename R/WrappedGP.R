@@ -67,10 +67,13 @@ WrappedGP <- R6::R6Class("WrappedGP",
     #' @field y_var_shared Vector of y_var points that this GP shares with the GP in the sibling node
     y_var_shared = NULL,
     
+    #' @field verbose If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.
+    verbose = NULL,
+
     #' @field n_shared_points The number of own points shared with the GP in the sibling node
     n_shared_points = NULL,
-    
-    
+
+
     #' @description
     #' Create a new WrappedmlegpGP object
     #' @param X Input data matrix with x_dim columns and at maximum Nbar rows. Is used to create the first iteration of the local GP.
@@ -84,14 +87,16 @@ WrappedGP <- R6::R6Class("WrappedGP",
     #' @param X_shared Matrix with x points that this GP shares with the GP in the sibling node
     #' @param y_shared Vector of y points that this GP shares with the GP in the sibling node
     #' @param y_var_shared Vector of y_var points that this GP shares with the GP in the sibling node
+    #' @param verbose If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.
     #' @return A new WrappedGP object. Besides the local GP, information on the shared points and those stored in the buffer are collected. For more information on the GP, consult the respective met in the GP package.
     #' @export
-    initialize = function(X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, estimate_covpars=TRUE, X_shared=NULL, y_shared=NULL, y_var_shared=NULL) {
-      
+    initialize = function(X, y, y_var, gp_control, init_covpars, retrain_buffer_length, add_buffer_in_prediction, estimate_covpars=TRUE, verbose=FALSE, X_shared=NULL, y_shared=NULL, y_var_shared=NULL) {
+
       self$x_dim <- ncol(X)
       self$init_covpars <- init_covpars
       self$retrain_buffer_length <- max(1, retrain_buffer_length)  # Cannot have retrain_buffer_length < 1
       self$estimate_covpars <- estimate_covpars
+      self$verbose <- verbose
       self$add_buffer_in_prediction <- add_buffer_in_prediction
       
       self$n_points_train_limit <- max(3, self$x_dim + 1)
@@ -122,7 +127,7 @@ WrappedGP <- R6::R6Class("WrappedGP",
       # when assigning values to self$gp_control below
       gp_control <- gp_control[!vapply(gp_control, is.null, logical(1))]
       if ("control" %in% names(gp_control)) {
-        gp_control$control <- gp_control$control[!vapply(gp_control$gp_control, is.null, logical(1))]
+        gp_control$control <- gp_control$control[!vapply(gp_control$control, is.null, logical(1))]
       }
       
       # Assign remaining gp_control elements to the corresponding elements of self$gp_control
@@ -231,7 +236,9 @@ WrappedGP <- R6::R6Class("WrappedGP",
         eigval_max <- eigvals[1]
         eigval_min <- eigvals[length(eigvals)]
         cond_num <- eigval_max / eigval_min
-        message(msgprefix, "Covariance matrix condition number: ", cond_num)
+        if(self$verbose) {
+          message(msgprefix, "Covariance matrix condition number: ", cond_num)
+        }
         
         self$add_y_var <- max(0, (eigval_max - max_cond_num * eigval_min) / (max_cond_num - 1.0))
       }
@@ -303,8 +310,10 @@ WrappedGP <- R6::R6Class("WrappedGP",
     #' @param y_var Variance of the target variable; has to be a one-dimensional matrix or vector
     #' @return TRUE
     call_create_gp = function(X, y, y_var) {
-      
-      message(msgprefix, "Creating/training the GP using ", length(y), " data points.")
+      if(self$verbose) {
+        message(msgprefix, "Creating/training the GP using ", length(y), " data points.")
+      }
+        
       # Create the GP
       self$gp <- mlegp::mlegp(
         X, y,
@@ -330,7 +339,9 @@ WrappedGP <- R6::R6Class("WrappedGP",
       
       # Register the new covariance parameters
       self$update_init_covpars()
-      message(msgprefix, "New covariance parameters: length scales = ", paste(self$init_covpars$lengthscales, collapse=", "), "  sd2 = ", self$init_covpars$sd2, "  trend.coef = ", self$init_covpars$trend.coef)
+      if(self$verbose) {
+        message(msgprefix, "New covariance parameters: length scales = ", paste(self$init_covpars$lengthscales, collapse=", "), "  sd2 = ", self$init_covpars$sd2, "  trend.coef = ", self$init_covpars$trend.coef)
+      }
       
       return(TRUE)
     },
@@ -371,14 +382,18 @@ WrappedGP <- R6::R6Class("WrappedGP",
       ## Do not train if the n_points < n_points_train_limit
       n_total <- self$n_points + self$n_shared_points
       if (n_total < self$n_points_train_limit) {
-        message(msgprefix, "Will not train the GP since the number of collected points (", n_total, ") is below the minimum needed (", self$n_points_train_limit, ").")
+        if(self$verbose) {
+          message(msgprefix, "Will not train the GP since the number of collected points (", n_total, ") is below the minimum needed (", self$n_points_train_limit, ").")
+        }
         return(FALSE)
       }
       
       ## Do not train if the buffers are empty or shorter than self$retrain_buffer_length
       if (do_buffer_check) {
         if (self$retrain_buffer_counter < self$retrain_buffer_length) {
-          message(msgprefix, "Will not train the GP since retrain_buffer_counter (", self$retrain_buffer_counter, ") or number of collected points (", self$n_points, ") are below retrain_buffer_length (", self$retrain_buffer_length, ").")
+          if(self$verbose) {
+            message(msgprefix, "Will not train the GP since retrain_buffer_counter (", self$retrain_buffer_counter, ") or number of collected points (", self$n_points, ") are below retrain_buffer_length (", self$retrain_buffer_length, ").")
+          }
           return(FALSE)
         }
       }
@@ -422,8 +437,9 @@ WrappedGP <- R6::R6Class("WrappedGP",
       predict_result <- NULL
       
       if (is.null(self$gp)) {
-        
-        message(msgprefix, "The GP has not been created yet. Returning 0 +- Inf as prediction.")
+        if(self$verbose) {
+          message(msgprefix, "The GP has not been created yet. Returning 0 +- Inf as prediction.")
+        }
         y_pred_with_err <- c(0., Inf)
         if (return_std) {
           return(y_pred_with_err)

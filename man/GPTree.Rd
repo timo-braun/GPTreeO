@@ -63,13 +63,14 @@ gptree <- GPTree$new()
 ## the update or predict method is called.
 gptree <- GPTree$new(Nbar = 1000, retrain_buffer_length = 1000,
 gradual_split = TRUE, theta = 0, wrapper = "DiceKriging",
-gp_control = list(covtype = "matern3_2"),
+gp_control = list(covtype = "matern3_2", bound_scale = 10),
 split_direction_criterion = "max_spread_per_lengthscale", split_position_criterion = "mean",
 shape_decay = "linear", use_empirical_error = TRUE, 
 use_reference_gp = FALSE, min_abs_y_err = 0, min_rel_y_err = 100 * .Machine$double.eps,
 min_abs_node_pred_err = 0, min_rel_node_pred_err = 100 * .Machine$double.eps,
 prob_min_theta = 0.01, add_buffer_in_prediction = FALSE, x_dim = ncol(X),
-min_ranges = rep(0.0, ncol(X)), max_cond_num = NULL, max_points = Inf)
+min_ranges = rep(0.0, ncol(X)), max_cond_num = NULL, max_points = Inf, use_n_residuals = 25,
+start_gp_opt_from_parent_pars = TRUE, verbose = FALSE)
 }
 \section{Public fields}{
 \if{html}{\out{<div class="r6-fields">}}
@@ -84,7 +85,7 @@ min_ranges = rep(0.0, ncol(X)), max_cond_num = NULL, max_points = Inf)
 
 \item{\code{wrapper}}{A string that indicates which GP implementation should be used. The current version includes wrappers for the packages \code{"DiceKriging"} and \code{"mlegp"}. The default setting is \code{"DiceKriging"}.}
 
-\item{\code{gp_control}}{A \code{list} of control parameter that is forwarded to the wrapper. Here, the covariance function is specified. \code{DiceKriging} allows for the following kernels, passed as string: \code{"gauss"}, \code{"matern5_2"}, \code{"matern3_2"}, \code{"exp"}, \code{"powexp"} where \code{"matern3_2"} is set as default.}
+\item{\code{gp_control}}{A \code{list} of control parameter that is forwarded to the wrapper. Here, the covariance function is specified. \code{DiceKriging} allows for the following kernels, passed as string: \code{"gauss"}, \code{"matern5_2"}, \code{"matern3_2"}, \code{"exp"}, \code{"powexp"} where \code{"matern3_2"} is set as default. Note that we also set \code{bound_scale} this parameter is used to control the \code{lower} and \code{upper} bound for the length-scale parameter optimisation in \code{DiceKriging}. By default, the \code{lower} bound is for each dimension set equal to the data spread divided by \code{bound_scale}. Similarly, we set the \code{upper} bound to the data spread times \code{bound_scale}. \code{bound_scale} has to be a numeric value >= 1, and the default value is 10.}
 
 \item{\code{split_direction_criterion}}{A string that indicates which spitting criterion to use. The options are:
 \itemize{
@@ -125,7 +126,17 @@ The most recent 25 observations are used to ensure that the prediction uncertain
 
 \item{\code{max_cond_num}}{Add additional noise if the covariance matrix condition number exceeds this value. The default is \code{NULL}.}
 
-\item{\code{max_points}}{The maximum number of points the tree is allowed to store. The default value is \code{Inf}.
+\item{\code{merge_point_dist}}{If a new point is closer than this distance to an existing point, the two points are combined to a single data point. The default value is \code{.Machine$double.eps}.}
+
+\item{\code{cont_forget_max_leaves}}{The maximum number of allowed leaves before continual forgetting activates. The default is \code{Inf}.}
+
+\item{\code{max_points}}{The maximum number of points the tree is allowed to store. The default value is \code{Inf}.}
+
+\item{\code{use_n_residuals}}{The number of past residuals to use in calibrating the \code{error_scaler} in a node. The default is 25.}
+
+\item{\code{start_gp_opt_from_parent_pars}}{If TRUE, the children leafs start optimizing their GP parameters based on the parameters from the parent. The default is TRUE.}
+
+\item{\code{verbose}}{If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.
 
 End of the user-defined input fields.}
 
@@ -144,9 +155,13 @@ End of the user-defined input fields.}
 \itemize{
 \item \href{#method-GPTree-new}{\code{GPTree$new()}}
 \item \href{#method-GPTree-add_node}{\code{GPTree$add_node()}}
+\item \href{#method-GPTree-create_root_node_and_check}{\code{GPTree$create_root_node_and_check()}}
 \item \href{#method-GPTree-get_marginal_point_prob}{\code{GPTree$get_marginal_point_prob()}}
+\item \href{#method-GPTree-attempt_point_merge}{\code{GPTree$attempt_point_merge()}}
 \item \href{#method-GPTree-update}{\code{GPTree$update()}}
 \item \href{#method-GPTree-get_data_split_table}{\code{GPTree$get_data_split_table()}}
+\item \href{#method-GPTree-plot_tree_structure}{\code{GPTree$plot_tree_structure()}}
+\item \href{#method-GPTree-get_leaf_key_from_input_point}{\code{GPTree$get_leaf_key_from_input_point()}}
 \item \href{#method-GPTree-joint_prediction}{\code{GPTree$joint_prediction()}}
 \item \href{#method-GPTree-clone}{\code{GPTree$clone()}}
 }
@@ -162,7 +177,7 @@ End of the user-defined input fields.}
   gradual_split = TRUE,
   theta = 0,
   wrapper = "DiceKriging",
-  gp_control = list(covtype = "matern3_2"),
+  gp_control = list(covtype = "matern3_2", bound_scale = 10),
   split_direction_criterion = "max_spread_per_lengthscale",
   split_position_criterion = "median",
   shape_decay = "linear",
@@ -177,7 +192,12 @@ End of the user-defined input fields.}
   x_dim = 0,
   min_ranges = NULL,
   max_cond_num = NULL,
-  max_points = Inf
+  merge_point_dist = .Machine$double.eps,
+  cont_forget_max_leaves = Inf,
+  max_points = Inf,
+  use_n_residuals = 25,
+  start_gp_opt_from_parent_pars = TRUE,
+  verbose = FALSE
 )}\if{html}{\out{</div>}}
 }
 
@@ -194,7 +214,7 @@ End of the user-defined input fields.}
 
 \item{\code{wrapper}}{A string that indicates which GP implementation should be used. The current version includes wrappers for the packages \code{"DiceKriging"} and \code{"mlegp"}. The default setting is \code{"DiceKriging"}.}
 
-\item{\code{gp_control}}{A \code{list} of control parameter that is forwarded to the wrapper. Here, the covariance function is specified. \code{DiceKriging} allows for the following kernels, passed as string: \code{"gauss"}, \code{"matern5_2"}, \code{"matern3_2"}, \code{"exp"}, \code{"powexp"} where \code{"matern3_2"} is set as default.}
+\item{\code{gp_control}}{A \code{list} of control parameter that is forwarded to the wrapper. Here, the covariance function is specified. \code{DiceKriging} allows for the following kernels, passed as string: \code{"gauss"}, \code{"matern5_2"}, \code{"matern3_2"}, \code{"exp"}, \code{"powexp"} where \code{"matern3_2"} is set as default. Note that we also set \code{bound_scale} this parameter is used to control the \code{lower} and \code{upper} bound for the length-scale parameter optimisation in \code{DiceKriging}. By default, the \code{lower} bound is for each dimension set equal to the data spread divided by \code{bound_scale}. Similarly, we set the \code{upper} bound to the data spread times \code{bound_scale}. \code{bound_scale} has to be a numeric value >= 1, and the default value is 10.}
 
 \item{\code{split_direction_criterion}}{A string that indicates which spitting criterion to use. The options are:
 \itemize{
@@ -235,7 +255,17 @@ The most recent 25 observations are used to ensure that the prediction uncertain
 
 \item{\code{max_cond_num}}{Add additional noise if the covariance matrix condition number exceeds this value. The default is \code{NULL}.}
 
+\item{\code{merge_point_dist}}{If a new point is closer than this distance to an existing point, the two points are combined to a single data point. The default value is \code{.Machine$double.eps}.}
+
+\item{\code{cont_forget_max_leaves}}{The maximum number of allowed leaves before continual forgetting activates. The default is \code{Inf}.}
+
 \item{\code{max_points}}{The maximum number of points the tree is allowed to store. The default value is \code{Inf}.}
+
+\item{\code{use_n_residuals}}{The number of past residuals to use in calibrating the \code{error_scaler} in a node. The default is 25.}
+
+\item{\code{start_gp_opt_from_parent_pars}}{If TRUE, the children leafs start optimizing their GP parameters based on the parameters from the parent. The default is TRUE.}
+
+\item{\code{verbose}}{If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.}
 }
 \if{html}{\out{</div>}}
 }
@@ -280,13 +310,14 @@ gptree <- GPTree$new()
 ## the update or predict method is called.
 gptree <- GPTree$new(Nbar = 1000, retrain_buffer_length = 1000,
 gradual_split = TRUE, theta = 0, wrapper = "DiceKriging",
-gp_control = list(covtype = "matern3_2"),
+gp_control = list(covtype = "matern3_2", bound_scale = 10),
 split_direction_criterion = "max_spread_per_lengthscale", split_position_criterion = "mean",
 shape_decay = "linear", use_empirical_error = TRUE, 
 use_reference_gp = FALSE, min_abs_y_err = 0, min_rel_y_err = 100 * .Machine$double.eps,
 min_abs_node_pred_err = 0, min_rel_node_pred_err = 100 * .Machine$double.eps,
 prob_min_theta = 0.01, add_buffer_in_prediction = FALSE, x_dim = ncol(X),
-min_ranges = rep(0.0, ncol(X)), max_cond_num = NULL, max_points = Inf)
+min_ranges = rep(0.0, ncol(X)), max_cond_num = NULL, max_points = Inf, use_n_residuals = 25,
+start_gp_opt_from_parent_pars = TRUE, verbose = FALSE)
 }
 \if{html}{\out{</div>}}
 
@@ -306,6 +337,23 @@ Add a new GPNode to the tree. IS EXPECTED TO NOT BE CALLED BY THE USER
 \if{html}{\out{<div class="arguments">}}
 \describe{
 \item{\code{key}}{Key of the new leaf}
+}
+\if{html}{\out{</div>}}
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-GPTree-create_root_node_and_check"></a>}}
+\if{latex}{\out{\hypertarget{method-GPTree-create_root_node_and_check}{}}}
+\subsection{Method \code{create_root_node_and_check()}}{
+Create the root node and validate Nbar settings. IS EXPECTED TO NOT BE CALLED BY THE USER
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{GPTree$create_root_node_and_check(x_dim_from_data = NULL)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{x_dim_from_data}}{If provided, sets x_dim and min_ranges from the dimensionality of the first data point. If NULL, assumes x_dim and min_ranges are already set.}
 }
 \if{html}{\out{</div>}}
 }
@@ -333,6 +381,32 @@ Returns the marginal probability for point x to belong to node with given key
 }
 }
 \if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-GPTree-attempt_point_merge"></a>}}
+\if{latex}{\out{\hypertarget{method-GPTree-attempt_point_merge}{}}}
+\subsection{Method \code{attempt_point_merge()}}{
+Check if the new point (x_new, y_new, y_var_new) should be merged with an existing point in current_node. IS EXPECTED TO NOT BE CALLED BY THE USER
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{GPTree$attempt_point_merge(current_node, x_new, y_new, y_var_new)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{current_node}}{A GPNode instance.}
+
+\item{\code{x_new}}{The x coordinates of the new point.}
+
+\item{\code{y_new}}{The y value of the point.}
+
+\item{\code{y_var_new}}{The variance of the new y value.}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+A boolean informing the caller if the point was merged (TRUE) or not (FALSE).
+}
+}
+\if{html}{\out{<hr>}}
 \if{html}{\out{<a id="method-GPTree-update"></a>}}
 \if{latex}{\out{\hypertarget{method-GPTree-update}{}}}
 \subsection{Method \code{update()}}{
@@ -356,6 +430,7 @@ Assigns the given input point x with target variable y and associated variance y
 }
 \subsection{Details}{
 The methods takes care of both updating an existing node and splitting the parent node into two child nodes. It ensures that the each child node has at least \code{n_points_train_limit} in each GP. Further handling of duplicate points is also done here.
+The root node \code{0} is trained two additional times: the first time once the minimum number of points to create a local GP has been reached, and a second time at round(Nbar/2) if Nbar == retrain_buffer_length
 }
 
 }
@@ -377,6 +452,59 @@ Generates a table used to distribute data points from a node to two child nodes
 }
 \subsection{Returns}{
 A matrix object
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-GPTree-plot_tree_structure"></a>}}
+\if{latex}{\out{\hypertarget{method-GPTree-plot_tree_structure}{}}}
+\subsection{Method \code{plot_tree_structure()}}{
+Generates an igraph depicting the tree structure. The vertex sizes are scaled with the number of points in them, where empty nodes have a size equal to \code{Nbar}.
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{GPTree$plot_tree_structure(
+  include_shared = FALSE,
+  show_split_dim = TRUE,
+  min_size_vertex = 2,
+  max_size_vertex = 4
+)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{include_shared}}{If TRUE, also includes the points shared between sibling leafs (in the case of gradual splitting) when computing the size of a vertex. The default is FALSE.}
+
+\item{\code{show_split_dim}}{If TRUE, add the splitting dimension as label to a node. The default is TRUE.}
+
+\item{\code{min_size_vertex}}{Absolute size of the smalles vertex in the graph. The default is 2.}
+
+\item{\code{max_size_vertex}}{Absolute size of the smalles vertex in the graph. The default is 4.}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+A ggraph object which can be plotted or further customized.
+}
+}
+\if{html}{\out{<hr>}}
+\if{html}{\out{<a id="method-GPTree-get_leaf_key_from_input_point"></a>}}
+\if{latex}{\out{\hypertarget{method-GPTree-get_leaf_key_from_input_point}{}}}
+\subsection{Method \code{get_leaf_key_from_input_point()}}{
+Retrieves the leaf_key based for a given input point
+\subsection{Usage}{
+\if{html}{\out{<div class="r">}}\preformatted{GPTree$get_leaf_key_from_input_point(input_point, include_shared = FALSE)}\if{html}{\out{</div>}}
+}
+
+\subsection{Arguments}{
+\if{html}{\out{<div class="arguments">}}
+\describe{
+\item{\code{input_point}}{Input point from the input stream}
+
+\item{\code{include_shared}}{If TRUE, also retrieve the points shared between sibling leafs (in the case of gradual splitting). The default is FALSE.}
+}
+\if{html}{\out{</div>}}
+}
+\subsection{Returns}{
+A matrix with the leaf key of the stored input points. If \code{include_shared = TRUE}, returns a matrix with one column per leaf key, and TRUE in columns where the data point was found, instead. Returns FALSE if no leaf key was found.
 }
 }
 \if{html}{\out{<hr>}}

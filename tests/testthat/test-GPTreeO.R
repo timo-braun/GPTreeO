@@ -5,7 +5,7 @@ test_that("training works and mean of node 0", {
   y <- sin(2 * pi * X / 10) + 0.2 * sin(2 * pi * X / 2.5)
   y_variance <- rep(0.1**2, 51)
 
-  gptree = GPTree$new(Nbar = 50, gradual_split = FALSE, theta = 0.05)
+  gptree = GPTree$new(Nbar = 50, gradual_split = FALSE, theta = 0)
 
   for (i in 1:nrow(X)) {
     gptree$update(X[i,], y[i], y_variance[i])

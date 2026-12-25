@@ -12,7 +12,8 @@ CreateWrappedGP(
   gp_control,
   init_covpars,
   retrain_buffer_length,
-  add_buffer_in_prediction
+  add_buffer_in_prediction,
+  verbose
 )
 }
 \arguments{
@@ -31,6 +32,8 @@ CreateWrappedGP(
 \item{retrain_buffer_length}{Only retrain when the number of buffer points or collected points exceeds this value}
 
 \item{add_buffer_in_prediction}{If TRUE, points in the data buffers are added to the GP before prediction. They are added into a temporarily created GP which contains the not yet included points. The GP in the node is not yet updated.}
+
+\item{verbose}{If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.}
 }
 \value{
 The wrapper of the chosen GP package, containing the respective GP and information on the shared points and those stored in the buffer.

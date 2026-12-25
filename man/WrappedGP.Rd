@@ -46,6 +46,8 @@ This is effectively a dummy wrapper based on the wrapper for the mlegp package (
 
 \item{\code{y_var_shared}}{Vector of y_var points that this GP shares with the GP in the sibling node}
 
+\item{\code{verbose}}{If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.}
+
 \item{\code{n_shared_points}}{The number of own points shared with the GP in the sibling node}
 }
 \if{html}{\out{</div>}}
@@ -86,6 +88,7 @@ Create a new WrappedmlegpGP object
   retrain_buffer_length,
   add_buffer_in_prediction,
   estimate_covpars = TRUE,
+  verbose = FALSE,
   X_shared = NULL,
   y_shared = NULL,
   y_var_shared = NULL
@@ -110,6 +113,8 @@ Create a new WrappedmlegpGP object
 \item{\code{add_buffer_in_prediction}}{If TRUE, points in the data buffers are added to the GP before prediction. They are added into a temporarily created GP which contains the not yet included points. The GP in the node is not yet updated.}
 
 \item{\code{estimate_covpars}}{If TRUE, the parameters are estimated by the package. Otherwise, the parameters from init_covpars are taken}
+
+\item{\code{verbose}}{If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.}
 
 \item{\code{X_shared}}{Matrix with x points that this GP shares with the GP in the sibling node}
 

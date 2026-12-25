@@ -51,6 +51,9 @@ GPNode <- R6::R6Class("GPNode",
     
     #' @field is_leaf If TRUE, this node a leaf, i.e the last node on its branch
     is_leaf = NULL,
+
+    #' @field use_n_residuals The number of past residuals to use in calibrating the \code{error_scaler} in a node. The default is 25.
+    use_n_residuals = NULL,
     # End user inputs
     
     # Start auxiliary fields
@@ -93,10 +96,9 @@ GPNode <- R6::R6Class("GPNode",
     #' @field error_scaler Scaling factor for the prediction error to ensure desired coverage
     error_scaler = NULL,
 
-    #' @field use_n_residuals Number of past residuals to use in calibrating the \code{error_scaler}
-    use_n_residuals = NULL,
+    #' @field use_prob_child_1 Force a fixed probability that points arriving in this node go to child node 1.
+    use_prob_child_1 = NULL,
     # End auxiliary fields
-    
 
     #' @description
     #' Create a new node object
@@ -116,16 +118,18 @@ GPNode <- R6::R6Class("GPNode",
     #' @param prob_min_theta Minimum probability after which the overlap shape gets truncated (either towards 0 or 1). The default value is 0.01.
     #' @param Nbar Maximum number of data points for each GP in a leaf before it is split. The default value is 1000.
     #' @param wrapper A string that indicates which GP implementation should be used. The current version includes wrappers for the packages \code{"DiceKriging"} and \code{"mlegp"}. The default setting is \code{"DiceKriging"}.
-    #' @param gp_control A \code{list} of control parameter that is forwarded to the wrapper. Here, the covariance function is specified. \code{DiceKriging} allows for the following kernels, passed as string: \code{"gauss"}, \code{"matern5_2"}, \code{"matern3_2"}, \code{"exp"}, \code{"powexp"} where \code{"matern3_2"} is set as default.
+    #' @param gp_control A \code{list} of control parameter that is forwarded to the wrapper. Here, the covariance function is specified. \code{DiceKriging} allows for the following kernels, passed as string: \code{"gauss"}, \code{"matern5_2"}, \code{"matern3_2"}, \code{"exp"}, \code{"powexp"} where \code{"matern3_2"} is set as default. Note that we also set \code{bound_scale} this parameter is used to control the \code{lower} and \code{upper} bound for the length-scale parameter optimisation in \code{DiceKriging}. By default, the \code{lower} bound is for each dimension set equal to the data spread divided by \code{bound_scale}. Similarly, we set the \code{upper} bound to the data spread times \code{bound_scale}. \code{bound_scale} has to be a numeric value >= 1, and the default value is 10.
     #' @param retrain_buffer_length Size of the retrain buffer. The buffer for a each node collects data points and holds them until the buffer length is reached. Then the GP in the node is updated with the data in the buffer. For a fixed \code{Nbar}, higher values for \code{retrain_buffer_length} lead to faster run time (less frequent retraining), but the trade-off is a temporary reduced prediction accuracy. We advise that the choice for \code{retrain_buffer_length} should depend on the chosen \code{Nbar}. By default \code{retrain_buffer_length} is set equal to \code{Nbar}.
     #' @param n_points_train_limit Number of points at which a GP is created in the leaf
     #' @param add_buffer_in_prediction If TRUE, points in the data buffers are added to the GP before prediction. They are added into a temporarily created GP which contains the not yet included points. The GP in the node is not yet updated. The default is \code{FALSE}.
     #' @param min_ranges Smallest allowed input data spread (per dimension) before node splitting stops. It is set to its default \code{min_ranges = rep(0.0, x_dim)} once the first point is received through the \link{GPTree} method \code{update}. \code{x_dim} needs to be specified by the user if it should be different from the default.
     #' @param is_leaf If TRUE, this node a leaf, i.e the last node on its branch.
+    #' @param use_n_residuals The number of past residuals to use in calibrating the \code{error_scaler} in a node. The default is 25.
+    #' @param verbose If TRUE, print additional training-, splitting- and prediction-related information. Warnings and errors are always printed. The default is FALSE.
     #' @return A new GPNode object. Contains the local GP in the field \code{wrapped_gp}, and information used for and related to splitting the node. If the node has been split, the local GP is removed.
     #' @md
     #' @export
-    initialize = function(key, x_dim, theta, split_direction_criterion, split_position_criterion, shape_decay, prob_min_theta, Nbar, wrapper, gp_control, retrain_buffer_length, add_buffer_in_prediction, min_ranges = NULL, is_leaf = TRUE) {
+    initialize = function(key, x_dim, theta, split_direction_criterion, split_position_criterion, shape_decay, prob_min_theta, Nbar, wrapper, gp_control, retrain_buffer_length, add_buffer_in_prediction, min_ranges = NULL, is_leaf = TRUE, use_n_residuals, verbose) {
 
       # Empty data frames to initialize GP object
       X <- matrix(ncol = x_dim, nrow = 0)
@@ -135,7 +139,7 @@ GPNode <- R6::R6Class("GPNode",
       y_var <- numeric(0)
 
       # Initialize the gp field with a new GP instance of the requested type
-      self$wrapped_gp <- CreateWrappedGP(wrapper, X, y, y_var, gp_control, NULL, retrain_buffer_length, add_buffer_in_prediction)
+      self$wrapped_gp <- CreateWrappedGP(wrapper, X, y, y_var, gp_control, NULL, retrain_buffer_length, add_buffer_in_prediction, verbose)
 
 
       # Initialize other fields
@@ -166,9 +170,9 @@ GPNode <- R6::R6Class("GPNode",
       }
 
       self$error_scaler <- 10
-      self$use_n_residuals <- 25
+      self$use_n_residuals <- use_n_residuals
 
-      self$residuals <- rep(0, self$use_n_residuals)
+      self$residuals <- rep(Inf, self$use_n_residuals)
       self$pred_errs <- rep(Inf, self$use_n_residuals)
 
       # Check settings consistency
@@ -177,11 +181,11 @@ GPNode <- R6::R6Class("GPNode",
       }
 
       if (!(self$split_direction_criterion %in% c("max_spread", "min_lengthscale", "max_spread_per_lengthscale", "max_corr", "principal_component"))) {
-        stop("The option split_direction_criterion = '", self$split_direction_criterion, "' is not implemented. Please use one of these: max_spread, min_lengthscale, max_spread_per_lengthscale, max_corr.")
+        stop("The option split_direction_criterion = '", self$split_direction_criterion, "' is not implemented. Please use one of these: max_spread, min_lengthscale, max_spread_per_lengthscale, max_corr, principal_component.")
       }
 
       if (!(self$split_position_criterion %in% c("mean", "median"))) {
-        stop("The option split_direction_criterion = '", self$split_direction_criterion, "' is not implemented. Please use one of these: mean, median")
+        stop("The option split_position_criterion = '", self$split_position_criterion, "' is not implemented. Please use one of these: mean, median")
       }
 
 
@@ -327,6 +331,12 @@ GPNode <- R6::R6Class("GPNode",
       x_split_direction <- x[[self$split_index]]
       x_normalized <- (x_split_direction - self$position_split) / self$x_spread[self$split_index]
 
+      # If a fixed probability has been set, use it.
+      if (!is.null(self$use_prob_child_1)) {
+        probability <- self$use_prob_child_1
+        return(probability)
+      }
+
       if (self$theta <= 0 | self$shape_decay == "deterministic") {
 
         if (x_split_direction <= self$position_split) { probability <- 0.0 }
@@ -371,11 +381,9 @@ GPNode <- R6::R6Class("GPNode",
       y_pred <- pred_with_err[1]
       y_pred_std <- pred_with_err[2]
 
-      self$residuals <- c(rep(NA, times=1), self$residuals[1:(self$use_n_residuals-1)])
-      self$residuals[1] <- y - y_pred
+      self$residuals <- c(y - y_pred, self$residuals[1:(self$use_n_residuals-1)])
 
-      self$pred_errs <- c(rep(NA, times=1), self$pred_errs[1:(self$use_n_residuals-1)])
-      self$pred_errs[1] <- y_pred_std
+      self$pred_errs <- c(y_pred_std, self$pred_errs[1:(self$use_n_residuals-1)])
     },
 
 
@@ -383,15 +391,22 @@ GPNode <- R6::R6Class("GPNode",
     #' Method for updating the empirical error parameters
     update_empirical_error_pars = function() {
 
-      target_coverage <- 0.68
-      res <- uniroot(
-        function(x) sum(abs(self$residuals) < x * self$pred_errs) / self$use_n_residuals - target_coverage,
-        c(0.2 * self$error_scaler, 5 * self$error_scaler),
-        extendInt = "yes",
-        maxiter = 100
-      )
+      # Only update the error pars when we have collected enough residuals
+      n_infs <- sum(is.infinite(self$residuals), na.rm = TRUE) + sum(is.infinite(self$pred_errs), na.rm = TRUE)
+      if (n_infs > 0) {
+        # Do nothing
+      } else {
+        target_coverage <- 0.68
+        res <- uniroot(
+          function(x) sum(abs(self$residuals) < x * self$pred_errs) / self$use_n_residuals - target_coverage,
+          c(0.2 * self$error_scaler, 5 * self$error_scaler),
+          extendInt = "up",
+          maxiter = 100
+        )
 
-      self$error_scaler <- res$root
+        self$error_scaler <- res$root
+      }
+
     },
 
 
