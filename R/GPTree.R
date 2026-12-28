@@ -913,8 +913,8 @@ GPTree <- R6::R6Class("GPTree",
     #' Generates an igraph depicting the tree structure. The vertex sizes are scaled with the number of points in them, where empty nodes have a size equal to \code{Nbar}.
     #' @param include_shared If TRUE, also includes the points shared between sibling leafs (in the case of gradual splitting) when computing the size of a vertex. The default is FALSE.
     #' @param show_split_dim If TRUE, add the splitting dimension as label to a node. The default is TRUE.
-    #' @param min_size_vertex Absolute size of the smalles vertex in the graph. The default is 2.
-    #' @param max_size_vertex Absolute size of the smalles vertex in the graph. The default is 4.
+    #' @param min_size_vertex Absolute size of the smallest vertex in the graph. The default is 2.
+    #' @param max_size_vertex Absolute size of the smallest vertex in the graph. The default is 4.
     #' @return A ggraph object which can be plotted or further customized.
     plot_tree_structure = function(include_shared = FALSE, show_split_dim = TRUE, min_size_vertex = 2, max_size_vertex = 4) {
       node_names <- base::names(self$nodes)
@@ -999,7 +999,7 @@ GPTree <- R6::R6Class("GPTree",
           )
         }
         
-      gg_tree <- gg_tree + ggraph::theme_graph()
+      gg_tree <- gg_tree + ggraph::theme_graph(base_family = "sans")
       
       return(gg_tree)
     },
