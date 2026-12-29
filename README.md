@@ -14,6 +14,8 @@ The R package **GPTreeO** implements and extends the Dividing Local Gaussian Pro
     parameter, incorporating data points from a data stream as well as making
     joint predictions based on all relevant local GPs.
 
+For the python implementation, check out the [pygptreeo](https://github.com/anderkve/pygptreeo) package.
+
 ## Installation
 
 You can install the stable version on
